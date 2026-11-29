@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daftar les - EduCapy</title><link rel="stylesheet" href="/css/style.css">
+</head><body>
+<div id="nav"></div>
+<main class="container">
+  <h1>Cari slot dan daftar les</h1>
+  <div id="msg" class="msg" role="alert"></div>
+  <section class="panel">
+    <form id="f" class="row">
+      <div><label for="subject">Mata pelajaran</label><select id="subject" required></select></div>
+      <div><label for="level">Jenjang</label><select id="level" required></select></div>
+      <div><label for="from">Dari tanggal</label><input id="from" type="date" required></div>
+      <div><label for="to">Sampai tanggal</label><input id="to" type="date" required></div>
+      <div><button type="submit">Cari slot</button></div>
+    </form>
+    <p class="hint">Rentang pencarian maksimal 31 hari.</p>
+  </section>
+  <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jam</th><th>Guru</th><th>Aksi</th></tr></thead><tbody id="rows">
+    <tr><td colspan="4" class="empty">Pilih mata pelajaran, jenjang, dan tanggal, lalu cari slot.</td></tr></tbody></table></div>
+</main>
+<script src="/js/api.js"></script>
+<script>
+const me = initPage(['student']);
+const $ = (id) => document.getElementById(id);
+const iso = (d) => d.toISOString().slice(0, 10);
+let slots = [];
+async function init() {
+  const { subjects, levels } = await API.get('/api/teaching/subjects');
+  $('subject').innerHTML = subjects.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  $('level').innerHTML = levels.map((l) => `<option>${l}</option>`).join('');
+  const t = new Date(Date.now() + 7 * 3600e3);
+  $('from').value = iso(t); $('to').value = iso(new Date(t.getTime() + 13 * 864e5));
+}
+async function search() {
+  const q = new URLSearchParams({ subject_id: $('subject').value, level: $('level').value, from: $('from').value, to: $('to').value });
+  slots = await API.get('/api/lessons/slots?' + q);
+  $('rows').innerHTML = slots.length ? slots.map((s, i) => `<tr><td>${DAYS[new Date(s.lesson_date + 'T00:00:00Z').getUTCDay() || 7]}, ${esc(s.lesson_date)}</td>
+    <td>${s.start_time} - ${s.end_time}</td><td>${esc(s.teacher_name)}</td>
+    <td><button data-i="${i}">Daftar</button></td></tr>`).join('')
+    : '<tr><td colspan="4" class="empty">Tidak ada slot kosong pada rentang ini. Coba perluas tanggal atau ganti jenjang.</td></tr>';
+}
+$('f').onsubmit = async (e) => { e.preventDefault(); try { await search(); $('msg').className = 'msg'; } catch (err) { showMsg($('msg'), err.message); } };
+$('rows').onclick = async (e) => {
+  if (e.target.dataset.i === undefined) return;
+  const s = slots[e.target.dataset.i];
+  try {
+    await API.post('/api/lessons', { availability_id: s.availability_id, subject_id: Number($('subject').value), level: $('level').value, lesson_date: s.lesson_date });
+    showMsg($('msg'), 'Berhasil mendaftar les. Lihat di menu Les saya.', 'ok');
+  } catch (err) { showMsg($('msg'), err.message); }
+  try { await search(); } catch (_) { /* abaikan */ }
+};
+if (me) init().catch((err) => showMsg($('msg'), err.message));
+</script></body></html>
