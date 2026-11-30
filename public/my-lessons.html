@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Les saya - EduCapy</title><link rel="stylesheet" href="/css/style.css">
+</head><body>
+<div id="nav"></div>
+<main class="container">
+  <h1>Les saya</h1>
+  <div id="msg" class="msg" role="alert"></div>
+  <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jam</th><th>Mata pelajaran</th><th id="who"></th><th>Status</th><th>Aksi</th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+<script src="/js/api.js"></script>
+<script>
+const me = initPage(['student', 'teacher']);
+const $ = (id) => document.getElementById(id);
+const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+async function load() {
+  const isStudent = me.role === 'student';
+  $('who').textContent = isStudent ? 'Guru' : 'Siswa';
+  const rows = await API.get('/api/lessons/mine');
+  $('rows').innerHTML = rows.length ? rows.map((l) => {
+    const can = l.status === 'scheduled' && l.lesson_date >= today;
+    const action = can ? `<button class="danger" data-id="${l.id}">${isStudent ? 'Batalkan les' : 'Ajukan mundur'}</button>` : '-';
+    return `<tr><td>${esc(l.lesson_date)}</td><td>${l.start_time} - ${l.end_time}</td>
+      <td>${esc(l.subject)} (${l.level})</td><td>${esc(isStudent ? l.teacher_name : l.student_name)}</td>
+      <td><span class="tag ${l.status}">${STATUS[l.status]}</span></td><td>${action}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="empty">${isStudent ? 'Belum ada les. Buka menu Daftar les untuk memilih slot.' : 'Belum ada les yang ditugaskan kepada Anda.'}</td></tr>`;
+}
+$('rows').onclick = async (e) => {
+  const id = e.target.dataset.id; if (!id) return;
+  const isStudent = me.role === 'student';
+  if (!confirm(isStudent ? 'Batalkan les ini?' : 'Ajukan pengunduran diri dari les ini? Admin akan mencari pengganti.')) return;
+  try { await API.post(`/api/withdrawals/lessons/${id}/${isStudent ? 'cancel' : 'withdraw'}`);
+    showMsg($('msg'), isStudent ? 'Les dibatalkan' : 'Pengunduran diri tercatat', 'ok'); await load();
+  } catch (err) { showMsg($('msg'), err.message); }
+};
+if (me) load().catch((err) => showMsg($('msg'), err.message));
+</script></body></html>
