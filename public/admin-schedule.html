@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ubah jadwal - EduCapy</title><link rel="stylesheet" href="/css/style.css">
+</head><body>
+<div id="nav"></div>
+<main class="container">
+  <h1>Ubah jadwal les</h1>
+  <div id="msg" class="msg" role="alert"></div>
+  <p class="hint">Les dengan status "Guru mundur" ditampilkan paling atas. Pilih les, lalu pilih slot pengganti.</p>
+  <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jam</th><th>Les</th><th>Guru</th><th>Siswa</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <section class="panel" id="editor" hidden>
+    <h2 id="editTitle"></h2>
+    <div class="row">
+      <div><label for="slot">Slot pengganti (30 hari ke depan)</label><select id="slot"></select></div>
+      <div><button type="button" id="apply">Simpan jadwal baru</button> <button type="button" class="ghost" id="close">Tutup</button></div>
+    </div>
+  </section>
+</main>
+<script src="/js/api.js"></script>
+<script>
+const me = initPage(['admin']);
+const $ = (id) => document.getElementById(id);
+const iso = (d) => d.toISOString().slice(0, 10);
+const wib = new Date(Date.now() + 7 * 3600e3);
+let lessons = [], slots = [], current = null;
+async function load() {
+  const from = iso(wib), to = iso(new Date(wib.getTime() + 60 * 864e5));
+  lessons = (await API.get(`/api/calendar?from=${from}&to=${to}`)).filter((l) => l.status !== 'cancelled');
+  lessons.sort((a, b) => (b.status === 'teacher_withdrawn') - (a.status === 'teacher_withdrawn') || a.lesson_date.localeCompare(b.lesson_date));
+  $('rows').innerHTML = lessons.length ? lessons.map((l) => `<tr><td>${esc(l.lesson_date)}</td><td>${l.start_time} - ${l.end_time}</td>
+    <td>${esc(l.subject)} (${l.level})</td><td>${esc(l.teacher_name)}</td><td>${esc(l.student_name)}</td>
+    <td><span class="tag ${l.status}">${STATUS[l.status]}</span></td>
+    <td><button class="ghost" data-id="${l.id}">Ubah jadwal</button></td></tr>`).join('')
+    : '<tr><td colspan="7" class="empty">Belum ada les aktif dalam 60 hari ke depan.</td></tr>';
+}
+$('rows').onclick = async (e) => {
+  const id = e.target.dataset.id; if (!id) return;
+  current = lessons.find((l) => l.id == id);
+  try {
+    const from = iso(wib), to = iso(new Date(wib.getTime() + 30 * 864e5));
+    slots = await API.get(`/api/admin/schedule/lessons/${id}/slots?from=${from}&to=${to}`);
+    $('editTitle').textContent = `${current.subject} (${current.level}) - ${current.student_name}`;
+    $('slot').innerHTML = slots.length ? slots.map((s, i) => `<option value="${i}">${esc(s.lesson_date)} ${s.start_time}-${s.end_time} - ${esc(s.teacher_name)}</option>`).join('')
+      : '<option value="">Tidak ada slot kosong yang cocok</option>';
+    $('apply').disabled = !slots.length; $('editor').hidden = false; $('slot').focus();
+  } catch (err) { showMsg($('msg'), err.message); }
+};
+$('apply').onclick = async () => {
+  const s = slots[$('slot').value]; if (!s) return;
+  try { await API.put('/api/admin/schedule/lessons/' + current.id, { availability_id: s.availability_id, lesson_date: s.lesson_date });
+    showMsg($('msg'), 'Jadwal diperbarui', 'ok'); $('editor').hidden = true; await load();
+  } catch (err) { showMsg($('msg'), err.message); }
+};
+$('close').onclick = () => { $('editor').hidden = true; };
+if (me) load().catch((err) => showMsg($('msg'), err.message));
+</script></body></html>
